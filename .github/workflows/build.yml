@@ -1,4 +1,4 @@
-name: Build ROM and Android APK
+name: Build GBA ROM
 
 on:
   push:
@@ -61,71 +61,16 @@ jobs:
             pokeClassic.gba
           if-no-files-found: error
 
-  build_apk:
-    name: Build Android APK
-    needs: build_rom
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Download ROM Artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: Pokemon_Kanto_Johto_ROM
-          path: rom_download
-
-      - name: Prepare Android ROM Asset
+      - name: Remove old APK asset from Release (if any)
+        if: github.ref == 'refs/heads/main'
         run: |
-          mkdir -p android/app/src/main/assets
-          if [ -f "rom_download/Pokemon_Kanto_Johto.gba" ]; then
-            cp rom_download/Pokemon_Kanto_Johto.gba android/app/src/main/assets/game.gba
-            cp rom_download/Pokemon_Kanto_Johto.gba ./Pokemon_Kanto_Johto.gba
-          else
-            cp rom_download/pokeClassic.gba android/app/src/main/assets/game.gba
-            cp rom_download/pokeClassic.gba ./Pokemon_Kanto_Johto.gba
+          ASSET_ID=$(curl -s -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/latest" | \
+            python3 -c "import sys,json; d=json.load(sys.stdin); print(next((a['id'] for a in d.get('assets',[]) if a['name'].endswith('.apk')), ''))")
+          if [ -n "$ASSET_ID" ]; then
+            curl -s -X DELETE -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+              "https://api.github.com/repos/${{ github.repository }}/releases/assets/$ASSET_ID"
           fi
-          ls -la android/app/src/main/assets/
-          ls -la ./Pokemon_Kanto_Johto.gba
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-
-      - name: Generate Release Keystore
-        run: |
-          cd android/app
-          keytool -genkeypair -v -keystore release.keystore -alias pokemonkj -keyalg RSA -keysize 2048 -validity 10000 -storepass pokemonkj -keypass pokemonkj -dname "CN=PokemonKJ, OU=Games, O=Antigravity, L=SP, ST=SP, C=BR"
-
-      - name: Build APK with Gradle
-        run: |
-          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
-          cd android
-          sed -i 's/\r$//' gradlew
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
-
-      - name: Prepare APK Output
-        run: |
-          mkdir -p dist
-          APK_FILE=$(find android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          echo "Found APK at: $APK_FILE"
-          cp "$APK_FILE" dist/Pokemon_Kanto_Johto.apk
-          ls -la dist/
-
-      - name: Upload Android APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Pokemon_Kanto_Johto_APK
-          path: dist/Pokemon_Kanto_Johto.apk
-          if-no-files-found: error
 
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -138,11 +83,9 @@ jobs:
             
             Versão oficial atualizada automaticamente a cada commit!
             
-            ### 📥 Downloads Oficiais:
-            - 💻 **`Pokemon_Kanto_Johto.gba`**: Arquivo de ROM para jogar no PC ou emuladores externos (Pizza Boy, MyBoy, etc.).
-            - 📱 **`Pokemon_Kanto_Johto.apk`**: Aplicativo nativo em C/C++ para Android (instalação direta sem necessidade de emulador).
+            ### 📥 Download Oficial:
+            - 💻 **`Pokemon_Kanto_Johto.gba`**: Arquivo de ROM para jogar no PC ou emuladores (mGBA, Pizza Boy, MyBoy, etc.).
           files: |
             Pokemon_Kanto_Johto.gba
-            dist/Pokemon_Kanto_Johto.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
